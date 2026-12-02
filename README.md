@@ -18,6 +18,7 @@ Clean-room Rust reference implementation of **MEP-2 (Melee Game Status Protocol)
   - `melee-status watch` — stream live status updates from a running host.
   - `melee-status obs [--port 17501]` — serve any MEP-2 host as a loopback-only HTTP Server-Sent Events stream (`http://127.0.0.1:17501/events`) for OBS Browser Sources.
 - **WASM-friendly core**: `--no-default-features` compiles cleanly to `wasm32-unknown-unknown`.
+- **C99 / C++17 ABI (`bindings/c`)**: drop-in `melee_status.h` + static/shared library archives (`libmelee_status.a/.so/.dylib` and `melee_status.lib/.dll`) for C/C++ hosts and emulators.
 
 ## Install
 

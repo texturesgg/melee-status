@@ -65,3 +65,59 @@ jobs:
       - name: Package
         if: matrix.check_extras
         run: cargo package --locked
+
+  c-abi:
+    name: C99 ABI (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runs-on: blacksmith-4vcpu-ubuntu-2404
+            os: linux
+          - name: macOS
+            runs-on: blacksmith-6vcpu-macos-15
+            os: macos
+          - name: Windows
+            runs-on: blacksmith-4vcpu-windows-2025
+            os: windows
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build C99 library
+        run: cargo build --release --locked -p melee-status-c
+
+      - name: Test C99 static, shared, and C++17 (Unix)
+        if: matrix.os != 'windows'
+        run: |
+          set -euo pipefail
+          RPATH_FLAG="-Wl,-rpath,$PWD/target/release"
+          STATIC_LIBS="-lpthread -ldl -lm"
+          cc -std=c99 -Wall -Wextra -Werror -pedantic -Ibindings/c/include \
+            bindings/c/tests/smoke.c target/release/libmelee_status.a $STATIC_LIBS -o smoke-static
+          ./smoke-static
+          cc -std=c99 -Wall -Wextra -Werror -pedantic -Ibindings/c/include \
+            bindings/c/tests/smoke.c -Ltarget/release "$RPATH_FLAG" -lmelee_status -o smoke-shared
+          ./smoke-shared
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -Ibindings/c/include \
+            -x c++ bindings/c/tests/smoke.c -x none target/release/libmelee_status.a $STATIC_LIBS -o smoke-cpp
+          ./smoke-cpp
+
+      - name: Setup MSVC
+        if: matrix.os == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Test C99 static and DLL (Windows)
+        if: matrix.os == 'windows'
+        shell: cmd
+        run: |
+          cl /nologo /W4 /WX /DMELEE_STATUS_STATIC /Ibindings\c\include bindings\c\tests\smoke.c target\release\melee_status.lib ws2_32.lib userenv.lib bcrypt.lib ntdll.lib /Fe:smoke-static.exe
+          smoke-static.exe
+          copy /Y target\release\melee_status.dll .
+          cl /nologo /W4 /WX /Ibindings\c\include bindings\c\tests\smoke.c target\release\melee_status.dll.lib /Fe:smoke-shared.exe
+          smoke-shared.exe

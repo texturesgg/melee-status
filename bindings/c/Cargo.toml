@@ -1,0 +1,24 @@
+[package]
+name = "melee-status-c"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Saavylab LLC <jayson@saavylab.com>"]
+repository = "https://github.com/texturesgg/melee-status"
+description = "C99 ABI bindings for melee-status (MEP-2)"
+publish = false
+
+[lib]
+name = "melee_status"
+crate-type = ["staticlib", "cdylib"]
+doc = false
+doctest = false
+
+[dependencies]
+melee-status = { path = "../.." }
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

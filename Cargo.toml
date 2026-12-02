@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "bindings/c"]
+default-members = ["."]
+
 [package]
 name = "melee-status"
 version = "0.1.0"
