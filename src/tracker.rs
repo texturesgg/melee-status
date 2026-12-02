@@ -21,7 +21,6 @@ pub struct StatusTracker {
     last_replay_emit_ms: Option<u64>,
     pending_match: Option<MatchState>,
     pending_replay: Option<ReplayState>,
-    allow_private_lobby_code: bool,
 }
 
 impl StatusTracker {
@@ -56,7 +55,6 @@ impl StatusTracker {
             last_replay_emit_ms: None,
             pending_match: None,
             pending_replay: None,
-            allow_private_lobby_code: false,
         }
     }
 
@@ -64,14 +62,6 @@ impl StatusTracker {
     #[must_use]
     pub fn with_throttle_ms(mut self, throttle_ms: u64) -> Self {
         self.throttle_ms = throttle_ms;
-        self
-    }
-
-    /// Explicitly opts in to publishing `lobby.code` on observer sockets.
-    /// Defaults to `false` (redacted) per MEP-2 Section 5.3.
-    #[must_use]
-    pub fn with_private_lobby_code(mut self, allow: bool) -> Self {
-        self.allow_private_lobby_code = allow;
         self
     }
 
@@ -108,19 +98,13 @@ impl StatusTracker {
         Some(Message::State(StateMessage::Session(next)))
     }
 
-    /// Updates the `online` topic (redacting `lobby.code` unless opted in),
-    /// returning `Some(Message)` immediately if changed.
+    /// Updates the `online` topic, returning `Some(Message)` immediately if changed.
     pub fn set_online(&mut self, next: OnlineState) -> Option<Message> {
-        let sanitized = if self.allow_private_lobby_code {
-            next
-        } else {
-            next.redacted()
-        };
-        if self.online == sanitized {
+        if self.online == next {
             return None;
         }
-        self.online = sanitized.clone();
-        Some(Message::State(StateMessage::Online(sanitized)))
+        self.online = next.clone();
+        Some(Message::State(StateMessage::Online(next)))
     }
 
     /// Updates the `match` topic at timestamp `now_ms`.

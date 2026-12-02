@@ -1,6 +1,6 @@
 //! Clean-room MEP-2 Section 7 conformance tests: NDJSON vectors, forward
-//! compatibility, 16 KiB cap, loopback enforcement, privacy redaction,
-//! throttling, and live StatusServer <-> StatusClient transport roundtrips.
+//! compatibility, 16 KiB cap, loopback enforcement, throttling,
+//! live StatusServer <-> StatusClient transport roundtrips, and C-API FFI.
 
 use melee_status::{
     CharacterRef, Descriptor, Error, EventMessage, HostInfo, LobbyInfo, MAX_LINE_BYTES, MatchEndReason, MatchState,
@@ -109,17 +109,16 @@ fn mep2_rejects_oversized_lines_bad_versions_and_non_loopback() {
 }
 
 #[test]
-fn tracker_redacts_lobby_codes_and_throttles_continuous_updates() {
+fn tracker_throttles_continuous_updates() {
     let mut tracker = StatusTracker::new(
         "inst-1",
         100,
         HostInfo {
             name: "test-host".into(),
-            version: "0.1.0".into(),
+            version: "0.2.0".into(),
         },
     );
 
-    // Private lobby code is redacted by default.
     let online_msg = tracker
         .set_online(OnlineState {
             state: "lobby_waiting".into(),
@@ -130,14 +129,13 @@ fn tracker_redacts_lobby_codes_and_throttles_continuous_updates() {
                 host: "P1".into(),
                 players: vec!["P1".into()],
                 max: 4,
-                code: Some("SECRET-CODE".into()),
             }),
             reason: None,
         })
         .unwrap();
     match online_msg {
         Message::State(StateMessage::Online(o)) => {
-            assert_eq!(o.lobby.unwrap().code, None);
+            assert_eq!(o.lobby.unwrap().host, "P1");
         }
         other => panic!("unexpected: {other:?}"),
     }
@@ -244,4 +242,94 @@ fn server_discovery_client_streaming_and_cleanup() {
     // Dropping the server removes its registry descriptor cleanly.
     drop(server);
     assert!(discover_instances_in(dir.path()).unwrap().is_empty());
+}
+
+#[cfg(feature = "c-api")]
+#[test]
+fn c_api_ffi_roundtrip_with_u8_flags() {
+    use std::ffi::CString;
+    use std::ptr;
+    use std::time::Duration;
+
+    use melee_status::ffi::{
+        MeleeStatusMatch, MeleeStatusPlayer, server_bind, server_emit_match_ended, server_free, server_poll,
+        server_set_match, server_set_session,
+    };
+    use melee_status::{StatusClient, discover_instances_in};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = CString::new("ffi-host").unwrap();
+    let ver = CString::new("0.2.0").unwrap();
+    let dir_c = CString::new(dir.path().to_str().unwrap()).unwrap();
+
+    let srv = unsafe { server_bind(host.as_ptr(), ver.as_ptr(), dir_c.as_ptr()) };
+    assert!(!srv.is_null());
+
+    let act = CString::new("match").unwrap();
+    let tag = CString::new("P1").unwrap();
+    let kind = CString::new("stock").unwrap();
+    let players = [MeleeStatusPlayer {
+        port: 1,
+        kind: 0,
+        character_id: 2,
+        costume: 0,
+        stocks: 4,
+        percent: 55,
+        team: 0,
+        character_slug: ptr::null(),
+        tag: tag.as_ptr(),
+        connect_code: ptr::null(),
+    }];
+    let m = MeleeStatusMatch {
+        stage_id: 31,
+        stage_slug: ptr::null(),
+        stage_name: ptr::null(),
+        match_kind: kind.as_ptr(),
+        timer_secs: 450,
+        time_limit_secs: 480,
+        has_timer: 1,
+        has_time_limit: 1,
+        teams: 0,
+        paused: 0,
+        has_frame: 1,
+        frame: 1800,
+        players: players.as_ptr(),
+        player_count: players.len(),
+    };
+
+    unsafe {
+        server_set_session(srv, act.as_ptr(), ptr::null(), ptr::null());
+        server_set_match(srv, &m, 1000);
+    }
+
+    let instances = discover_instances_in(dir.path()).unwrap();
+    assert_eq!(instances.len(), 1);
+    let mut client = StatusClient::connect(&instances[0]).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+
+    unsafe { server_poll(srv, 1016) };
+
+    assert!(matches!(client.next_message().unwrap().unwrap(), Message::Hello(h) if h.host.name == "ffi-host"));
+    let mut saw_match = false;
+    for _ in 0..4 {
+        if let Message::State(StateMessage::Match(Some(snap))) = client.next_message().unwrap().unwrap() {
+            assert_eq!(snap.stage.slug, "battlefield");
+            assert_eq!(snap.players[0].character.slug, "fox");
+            assert_eq!(snap.players[0].percent, 55);
+            saw_match = true;
+        }
+    }
+    assert!(saw_match);
+
+    let reason = CString::new("stocks").unwrap();
+    let winners = [1u8];
+    unsafe {
+        server_emit_match_ended(srv, &m, winners.as_ptr(), winners.len(), reason.as_ptr());
+        server_free(srv);
+    }
+
+    assert!(matches!(
+        client.next_message().unwrap().unwrap(),
+        Message::Event(EventMessage::MatchEnded(ev)) if ev.winners == vec![1]
+    ));
 }

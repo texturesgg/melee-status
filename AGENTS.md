@@ -12,7 +12,7 @@ Sources.
   with zero client-, port-, or catalog-specific keys or dependencies.
 - Privacy & security: strictly read-only (hosts ignore inbound observer bytes),
   local-only (`0700` dir / `0600` socket on POSIX; loopback-only TCP/SSE), and
-  no secrets or unredacted private lobby codes on default streams.
+  no secrets, join codes, or invite links in MEP-2 payloads.
 - Changes land via branch + PR (agents may merge once CI is green) or direct
   commits to `main` after local checks pass.
 - `v*` release tags and registry publishing are owner-only.

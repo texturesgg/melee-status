@@ -98,7 +98,10 @@ fn main() -> ExitCode {
                 }
                 i += 1;
             }
-            eprintln!("MEP-2 OBS SSE bridge listening on http://127.0.0.1:{port}/events");
+            eprintln!(
+                "MEP-2 OBS overlay: http://127.0.0.1:{port}/\n\
+                 MEP-2 SSE stream:  http://127.0.0.1:{port}/events"
+            );
             if let Err(e) = run_obs_sse_bridge(port, None) {
                 eprintln!("error: {e}");
                 return ExitCode::FAILURE;

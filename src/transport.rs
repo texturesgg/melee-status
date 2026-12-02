@@ -336,7 +336,7 @@ impl StatusServer {
         }
     }
 
-    /// Updates `online` state (redacting private lobby codes) and broadcasts if changed.
+    /// Updates `online` state and broadcasts if changed.
     pub fn set_online(&mut self, next: OnlineState) {
         if let Some(msg) = self.tracker.set_online(next) {
             let _ = self.broadcast_message(&msg);
@@ -523,8 +523,10 @@ impl StatusClient {
 }
 
 /// Runs a zero-dependency, loopback-only (`127.0.0.1:<port>`) HTTP Server-Sent Events
-/// bridge for OBS Browser Sources, streaming MEP-2 NDJSON lines as `data: <json>\n\n`
-/// on `GET /events` with `Access-Control-Allow-Origin: *`.
+/// bridge for OBS Browser Sources:
+/// - `GET /` (or `/overlay`) serves a built-in transparent HTML/CSS/JS scoreboard overlay.
+/// - `GET /events` streams live MEP-2 NDJSON lines as `data: <json>\n\n` with
+///   `Access-Control-Allow-Origin: *`.
 ///
 /// Automatically connects to the first reachable MEP-2 host in `dir` (or
 /// [`registry_dir`] when `dir` is `None`) and reconnects if the host restarts.
@@ -553,12 +555,13 @@ fn handle_sse_client(stream: &mut TcpStream, reg_dir: &Path) -> std::io::Result<
         .lines()
         .next()
         .unwrap_or("");
-    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+    let raw_target = first_line.split_whitespace().nth(1).unwrap_or("/");
+    let path = raw_target.split('?').next().unwrap_or("/");
 
     if path != "/events" {
-        let body = "MEP-2 OBS SSE Bridge\n\nConnect an OBS Browser Source or EventSource to /events\n";
+        let body = include_str!("../examples/obs-overlay.html");
         let resp = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}",
             body.len(),
             body
         );

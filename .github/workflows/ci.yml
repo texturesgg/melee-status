@@ -98,7 +98,7 @@ jobs:
           set -euo pipefail
           RPATH_FLAG="-Wl,-rpath,$PWD/target/release"
           STATIC_LIBS="-lpthread -ldl -lm"
-          cc -std=c99 -Wall -Wextra -Werror -pedantic -Ibindings/c/include \
+          cc -std=c99 -Wall -Wextra -Werror -pedantic -Dbool=int -Ibindings/c/include \
             bindings/c/tests/smoke.c target/release/libmelee_status.a $STATIC_LIBS -o smoke-static
           ./smoke-static
           cc -std=c99 -Wall -Wextra -Werror -pedantic -Ibindings/c/include \

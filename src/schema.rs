@@ -203,6 +203,10 @@ pub struct SessionState {
 }
 
 /// Public lobby/room metadata (`lobby` field in [`OnlineState`]).
+///
+/// Private join codes, invite links, and sign-in tokens are intentionally
+/// excluded from MEP-2 (join mechanisms vary by port and exposing them on
+/// observer streams risks accidental stream sniping).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbyInfo {
     /// Display name of the lobby host.
@@ -214,9 +218,6 @@ pub struct LobbyInfo {
     /// Maximum players supported by the lobby.
     #[serde(default)]
     pub max: u16,
-    /// Private room code — MUST be `None` on public observer sockets unless explicitly opted in.
-    #[serde(default)]
-    pub code: Option<String>,
 }
 
 /// Online matchmaking/lobby status snapshot (`topic == "online"`).
@@ -254,15 +255,6 @@ impl OnlineState {
             lobby: None,
             reason: None,
         }
-    }
-
-    /// Strips private room codes so the state is safe to broadcast on public observer sockets.
-    #[must_use]
-    pub fn redacted(mut self) -> Self {
-        if let Some(lobby) = &mut self.lobby {
-            lobby.code = None;
-        }
-        self
     }
 }
 

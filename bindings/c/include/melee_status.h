@@ -10,7 +10,6 @@
 #ifndef MELEE_STATUS_H
 #define MELEE_STATUS_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,7 +18,7 @@ extern "C" {
 #endif
 
 #define MELEE_STATUS_VERSION_MAJOR 0
-#define MELEE_STATUS_VERSION_MINOR 1
+#define MELEE_STATUS_VERSION_MINOR 2
 #define MELEE_STATUS_VERSION_PATCH 0
 
 #ifndef MELEE_STATUS_API
@@ -59,7 +58,9 @@ typedef struct MeleeStatusPlayer {
     const char* connect_code;   /* optional UTF-8; NULL omits */
 } MeleeStatusPlayer;
 
-/* Match/training/replay gameplay snapshot (`topic == "match"`). */
+/* Match/training/replay gameplay snapshot (`topic == "match"`).
+ * Boolean flags use explicit `uint8_t` (0 = false, non-zero = true) so hosts
+ * compiled with `-Dbool=int` (such as Melee decomp ports) never mismatch ABI. */
 typedef struct MeleeStatusMatch {
     uint16_t stage_id;          /* canonical stage ID (stkind) */
     const char* stage_slug;     /* optional UTF-8; NULL auto-fills from stage_id */
@@ -67,11 +68,11 @@ typedef struct MeleeStatusMatch {
     const char* match_kind;     /* "stock" | "time" | "coin" (NULL defaults to "stock") */
     uint32_t timer_secs;
     uint32_t time_limit_secs;
-    bool has_timer;
-    bool has_time_limit;
-    bool teams;
-    bool paused;
-    bool has_frame;
+    uint8_t has_timer;
+    uint8_t has_time_limit;
+    uint8_t teams;
+    uint8_t paused;
+    uint8_t has_frame;
     int32_t frame;
     const MeleeStatusPlayer* players;
     size_t player_count;
@@ -83,10 +84,10 @@ typedef struct MeleeStatusOnline {
     const char* state;          /* "idle" | "connecting" | "searching" | "matched" | "lobby_waiting" | "lobby_playing" | "ended" */
     const char* queue;          /* optional UTF-8 */
     uint64_t search_ms;
-    bool has_search_ms;
+    uint8_t has_search_ms;
     const char* const* players;
     size_t player_count;
-    bool has_lobby;
+    uint8_t has_lobby;
     const char* lobby_host;
     const char* const* lobby_players;
     size_t lobby_player_count;
@@ -133,9 +134,9 @@ MELEE_STATUS_API void melee_status_server_set_replay(
     const char* path,
     int32_t frame,
     uint32_t total_frames,
-    bool has_total_frames,
-    bool paused,
-    bool takeover,
+    uint8_t has_total_frames,
+    uint8_t paused,
+    uint8_t takeover,
     uint64_t now_ms);
 
 /* Emits a one-shot `match_ended` event (`final_match` may be NULL; `end_reason`

@@ -17,10 +17,19 @@
 //! Compile with `--no-default-features` for a pure-Rust, `wasm32-unknown-unknown`-compatible
 //! core (schema, framing, canonical IDs, and state tracker).
 
+#![cfg_attr(not(feature = "c-api"), forbid(unsafe_code))]
+
+/// Optional C99/C++17 FFI bindings (`c-api` feature).
+#[cfg(feature = "c-api")]
+pub mod ffi;
+#[forbid(unsafe_code)]
 mod ids;
+#[forbid(unsafe_code)]
 mod schema;
+#[forbid(unsafe_code)]
 mod tracker;
 #[cfg(feature = "transport")]
+#[forbid(unsafe_code)]
 mod transport;
 
 use std::path::PathBuf;

@@ -29,7 +29,7 @@ int main(void) {
     MeleeStatusOnline online;
     memset(&online, 0, sizeof online);
     online.state = "lobby_waiting";
-    online.has_lobby = true;
+    online.has_lobby = 1;
     online.lobby_host = "saavy";
     online.lobby_max = 4;
     melee_status_server_set_online(s, &online);
@@ -46,9 +46,9 @@ int main(void) {
     memset(&match, 0, sizeof match);
     match.stage_id = 31; /* battlefield */
     match.match_kind = "stock";
-    match.has_timer = true;
+    match.has_timer = 1;
     match.timer_secs = 462;
-    match.has_time_limit = true;
+    match.has_time_limit = 1;
     match.time_limit_secs = 480;
     match.players = &p1;
     match.player_count = 1;

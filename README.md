@@ -2,7 +2,7 @@
 
 Clean-room Rust reference implementation of **MEP-2 (Melee Game Status Protocol)** — a small, client-agnostic, strictly **read-only** local NDJSON status stream for *Super Smash Bros. Melee* ports, emulators, OBS overlays, Discord Rich Presence, and tournament auto-reporters.
 
-`melee-status` is MIT-licensed, zero-`unsafe` (`unsafe_code = "forbid"`), and has minimal dependencies (`serde`, `serde_json`, `thiserror` only — no async runtime or C dependencies).
+`melee-status` is MIT-licensed, zero-`unsafe` by default (`#![forbid(unsafe_code)]` on all Rust core modules), and has minimal dependencies (`serde`, `serde_json`, `thiserror` only — no async runtime or C dependencies).
 
 ## Features
 
@@ -13,12 +13,12 @@ Clean-room Rust reference implementation of **MEP-2 (Melee Game Status Protocol)
   - Publishes/discovers `$XDG_RUNTIME_DIR/melee-status/<pid>.json` (Linux), `$TMPDIR/melee-status/<pid>.json` (macOS), or `%LOCALAPPDATA%\melee-status\<pid>.json` (Windows).
   - Streams over Unix domain sockets (`0600`) on POSIX and loopback-only TCP (`127.0.0.1`) on Windows, ignoring inbound bytes, capping observers at 16, and never stalling 60fps gameplay.
   - Enforces loopback-only validation on `tcp` descriptors and `MELEE_STATUS_PUSH`.
-- **Optional CLI & OBS Browser Source SSE bridge (`cli` feature)**:
+- **Optional CLI & OBS Browser Source overlay + SSE bridge (`cli` feature)**:
   - `melee-status list` — list running MEP-2 hosts.
   - `melee-status watch` — stream live status updates from a running host.
-  - `melee-status obs [--port 17501]` — serve any MEP-2 host as a loopback-only HTTP Server-Sent Events stream (`http://127.0.0.1:17501/events`) for OBS Browser Sources.
+  - `melee-status obs [--port 17501]` — serves a ready-to-use transparent OBS Browser Source scoreboard overlay at `http://127.0.0.1:17501/` ([`examples/obs-overlay.html`](examples/obs-overlay.html)) and the raw Server-Sent Events stream at `http://127.0.0.1:17501/events`.
 - **WASM-friendly core**: `--no-default-features` compiles cleanly to `wasm32-unknown-unknown`.
-- **C99 / C++17 ABI (`bindings/c`)**: drop-in `melee_status.h` + static/shared library archives (`libmelee_status.a/.so/.dylib` and `melee_status.lib/.dll`) for C/C++ hosts and emulators.
+- **C99 / C++17 ABI (`bindings/c` & `c-api` feature)**: drop-in `melee_status.h` (using explicit `uint8_t` flags — safe under `-Dbool=int`) + static/shared archives (`libmelee_status.a/.so/.dylib`, `melee_status.lib/.dll`), plus `melee_status::export_c_api!()` for Rust-bundling hosts.
 
 ## Install
 

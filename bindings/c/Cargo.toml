@@ -1,6 +1,6 @@
 [package]
 name = "melee-status-c"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 authors = ["Saavylab LLC <jayson@saavylab.com>"]
@@ -15,7 +15,7 @@ doc = false
 doctest = false
 
 [dependencies]
-melee-status = { path = "../.." }
+melee-status = { path = "../..", features = ["c-api"] }
 
 [lints.rust]
 missing_docs = "warn"

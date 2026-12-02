@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MEP-2 Live Melee Overlay</title>
+<style>
+  :root {
+    --bg: rgba(12, 14, 20, 0.84);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #f3f5fa;
+    --muted: #9aa3b2;
+    --p1: #ef4444;
+    --p2: #3b82f6;
+    --p3: #eab308;
+    --p4: #22c55e;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+  }
+
+  .hud {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px 28px;
+    pointer-events: none;
+  }
+
+  .top-bar {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    transition: opacity 180ms ease, transform 180ms ease;
+  }
+
+  .pill.hidden {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+  }
+  .dot.idle { background: #64748b; box-shadow: none; }
+  .dot.search { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7); }
+  .dot.offline { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.7); }
+
+  .timer {
+    font-variant-numeric: tabular-nums;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .badge {
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text);
+  }
+  .badge.pause { background: #f59e0b; color: #111; }
+  .badge.replay { background: #8b5cf6; color: #fff; }
+
+  .banner-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .banner {
+    padding: 16px 32px;
+    border-radius: 16px;
+    background: rgba(10, 12, 18, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    text-align: center;
+    opacity: 0;
+    transform: scale(0.92);
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+  .banner.show {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .banner-title {
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .banner-sub {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .players {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: nowrap;
+  }
+
+  .card {
+    position: relative;
+    min-width: 220px;
+    max-width: 280px;
+    flex: 1 1 220px;
+    padding: 12px 16px 14px;
+    border-radius: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    overflow: hidden;
+    transition: opacity 180ms ease;
+  }
+  .card.eliminated { opacity: 0.42; }
+
+  .accent {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 4px;
+    background: var(--accent, var(--p1));
+  }
+
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .identity {
+    min-width: 0;
+  }
+  .name {
+    font-size: 16px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .char {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .percent {
+    font-variant-numeric: tabular-nums;
+    font-size: 36px;
+    font-weight: 900;
+    line-height: 1;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  }
+  .percent small {
+    font-size: 18px;
+    font-weight: 800;
+    margin-left: 1px;
+  }
+
+  .stocks {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 14px;
+  }
+  .pip {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent, var(--p1));
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+  }
+  .stock-count {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+</style>
+</head>
+<body>
+  <div class="hud">
+    <div class="top-bar">
+      <div id="top-pill" class="pill">
+        <span id="status-dot" class="dot offline"></span>
+        <span id="top-text">Waiting for MEP-2 host...</span>
+      </div>
+    </div>
+
+    <div class="banner-wrap">
+      <div id="banner" class="banner">
+        <div id="banner-title" class="banner-title">GAME!</div>
+        <div id="banner-sub" class="banner-sub"></div>
+      </div>
+    </div>
+
+    <div id="players" class="players"></div>
+  </div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const eventsUrl = params.get("url") || "/events";
+  const hideIdle = params.get("hideIdle") === "1";
+
+  const PORT_COLORS = ["#ef4444", "#3b82f6", "#eab308", "#22c55e"];
+  const TEAM_COLORS = ["#ef4444", "#3b82f6", "#22c55e"];
+
+  const state = {
+    connected: false,
+    host: null,
+    session: { activity: "idle", profile: null, replay_path: null },
+    online: { state: "idle", queue: null, search_ms: null, players: [], lobby: null, reason: null },
+    match: null,
+    replay: null,
+  };
+
+  let bannerTimer = null;
+
+  const topPill = document.getElementById("top-pill");
+  const statusDot = document.getElementById("status-dot");
+  const topText = document.getElementById("top-text");
+  const playersEl = document.getElementById("players");
+  const bannerEl = document.getElementById("banner");
+  const bannerTitle = document.getElementById("banner-title");
+  const bannerSub = document.getElementById("banner-sub");
+
+  function fmtSlug(slug) {
+    if (!slug) return "Unknown";
+    return slug.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function fmtTimer(secs) {
+    if (secs == null) return "";
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function pctColor(pct) {
+    if (pct >= 140) return "#dc2626";
+    if (pct >= 100) return "#f97316";
+    if (pct >= 60) return "#facc15";
+    return "#f8fafc";
+  }
+
+  function playerLabel(p) {
+    if (p.tag && p.connect_code) return `${p.tag} (${p.connect_code})`;
+    if (p.tag) return p.tag;
+    if (p.connect_code) return p.connect_code;
+    const prefix = p.kind === "cpu" ? "CPU" : "P";
+    return `${prefix}${p.port}`;
+  }
+
+  function showBanner(title, sub) {
+    bannerTitle.textContent = title;
+    bannerSub.textContent = sub;
+    bannerEl.classList.add("show");
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => bannerEl.classList.remove("show"), 5000);
+  }
+
+  function renderTop() {
+    topText.innerHTML = "";
+    if (!state.connected) {
+      statusDot.className = "dot offline";
+      topText.textContent = "Waiting for MEP-2 host...";
+      topPill.classList.toggle("hidden", hideIdle);
+      return;
+    }
+
+    const m = state.match;
+    if (m) {
+      statusDot.className = "dot";
+      const stageName = (m.stage && (m.stage.name || fmtSlug(m.stage.slug))) || "Match";
+      const parts = [stageName];
+      if (m.timer_secs != null) {
+        parts.push(`<span class="timer">${fmtTimer(m.timer_secs)}</span>`);
+      }
+      if (m.paused) {
+        parts.push(`<span class="badge pause">Paused</span>`);
+      }
+      if (state.replay) {
+        parts.push(`<span class="badge replay">Replay</span>`);
+      }
+      topText.innerHTML = parts.join(" &middot; ");
+      topPill.classList.remove("hidden");
+      return;
+    }
+
+    const o = state.online || {};
+    if (o.state === "searching") {
+      statusDot.className = "dot search";
+      const q = o.queue ? ` (${o.queue})` : "";
+      topText.textContent = `Searching${q}...`;
+      topPill.classList.remove("hidden");
+      return;
+    }
+    if (o.lobby && (o.state === "lobby_waiting" || o.state === "lobby_playing")) {
+      statusDot.className = "dot";
+      const n = (o.lobby.players || []).length;
+      const max = o.lobby.max || 4;
+      topText.textContent = `Lobby · ${o.lobby.host || "Room"} (${n}/${max})`;
+      topPill.classList.remove("hidden");
+      return;
+    }
+
+    statusDot.className = "dot idle";
+    const hostLabel = state.host ? `${state.host.name} ${state.host.version}` : "MEP-2";
+    const act = state.session && state.session.activity ? fmtSlug(state.session.activity) : "Idle";
+    topText.textContent = `${hostLabel} · ${act}`;
+    topPill.classList.toggle("hidden", hideIdle);
+  }
+
+  function renderPlayers() {
+    const m = state.match;
+    if (!m || !Array.isArray(m.players) || m.players.length === 0) {
+      playersEl.innerHTML = "";
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const p of m.players) {
+      const card = document.createElement("div");
+      const eliminated = m.match_kind === "stock" && p.stocks === 0;
+      card.className = eliminated ? "card eliminated" : "card";
+
+      const color = m.teams
+        ? TEAM_COLORS[p.team % TEAM_COLORS.length]
+        : PORT_COLORS[(Math.max(1, p.port) - 1) % PORT_COLORS.length];
+      card.style.setProperty("--accent", color);
+
+      const accent = document.createElement("div");
+      accent.className = "accent";
+      card.appendChild(accent);
+
+      const row = document.createElement("div");
+      row.className = "row";
+
+      const idBox = document.createElement("div");
+      idBox.className = "identity";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "name";
+      nameEl.textContent = playerLabel(p);
+
+      const charEl = document.createElement("div");
+      charEl.className = "char";
+      const charName = fmtSlug(p.character && p.character.slug);
+      charEl.textContent = p.kind === "cpu" ? `${charName} · CPU` : charName;
+
+      idBox.appendChild(nameEl);
+      idBox.appendChild(charEl);
+
+      const pctEl = document.createElement("div");
+      pctEl.className = "percent";
+      pctEl.style.color = pctColor(p.percent || 0);
+      pctEl.innerHTML = `${p.percent || 0}<small>%</small>`;
+
+      row.appendChild(idBox);
+      row.appendChild(pctEl);
+      card.appendChild(row);
+
+      if (m.match_kind === "stock") {
+        const stocksEl = document.createElement("div");
+        stocksEl.className = "stocks";
+        if (p.stocks <= 8) {
+          for (let i = 0; i < p.stocks; i++) {
+            const pip = document.createElement("span");
+            pip.className = "pip";
+            stocksEl.appendChild(pip);
+          }
+        } else {
+          const pip = document.createElement("span");
+          pip.className = "pip";
+          const count = document.createElement("span");
+          count.className = "stock-count";
+          count.textContent = `×${p.stocks}`;
+          stocksEl.appendChild(pip);
+          stocksEl.appendChild(count);
+        }
+        card.appendChild(stocksEl);
+      }
+
+      frag.appendChild(card);
+    }
+
+    playersEl.innerHTML = "";
+    playersEl.appendChild(frag);
+  }
+
+  function render() {
+    renderTop();
+    renderPlayers();
+  }
+
+  function handleMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+    state.connected = true;
+
+    if (msg.type === "hello") {
+      state.host = msg.host || null;
+    } else if (msg.type === "state") {
+      if (msg.topic === "session") state.session = msg.data || state.session;
+      else if (msg.topic === "online") state.online = msg.data || state.online;
+      else if (msg.topic === "match") state.match = msg.data || null;
+      else if (msg.topic === "replay") state.replay = msg.data || null;
+    } else if (msg.type === "event") {
+      if (msg.name === "match_ended" && msg.data) {
+        const winners = Array.isArray(msg.data.winners) && msg.data.winners.length
+          ? `Winner: ${msg.data.winners.map((w) => `P${w}`).join(", ")}`
+          : "Match Complete";
+        const reason = msg.data.end_reason ? ` · ${String(msg.data.end_reason).toUpperCase()}` : "";
+        showBanner("GAME!", `${winners}${reason}`);
+      }
+    }
+    render();
+  }
+
+  function connect() {
+    const es = new EventSource(eventsUrl);
+    es.onmessage = (ev) => {
+      try {
+        handleMessage(JSON.parse(ev.data));
+      } catch (_) {}
+    };
+    es.onerror = () => {
+      state.connected = false;
+      render();
+    };
+  }
+
+  render();
+  connect();
+})();
+</script>
+</body>
+</html>

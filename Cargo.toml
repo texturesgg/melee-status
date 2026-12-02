@@ -4,7 +4,7 @@ default-members = ["."]
 
 [package]
 name = "melee-status"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 authors = ["Saavylab LLC <jayson@saavylab.com>"]
@@ -13,7 +13,7 @@ readme = "README.md"
 keywords = ["melee", "ssbm", "mep2", "overlay", "status"]
 categories = ["encoding", "game-development", "network-programming"]
 description = "Clean-room MEP-2 Melee Game Status Protocol: read-only local NDJSON status stream, discovery, and OBS SSE bridge"
-include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/examples/**", "/src/**", "/tests/**"]
 
 [features]
 default = ["transport"]
@@ -22,6 +22,9 @@ default = ["transport"]
 transport = []
 # Optional `melee-status` CLI (`list`, `watch`, `obs`).
 cli = ["transport"]
+# Optional C99/C++17 FFI (`melee_status_server_*` symbols) for C/C++ hosts
+# and Rust-bundling staticlib hosts (single source of truth for `bindings/c`).
+c-api = ["transport"]
 
 [[bin]]
 name = "melee-status"
@@ -40,7 +43,6 @@ tempfile = "3"
 all-features = true
 
 [lints.rust]
-unsafe_code = "forbid"
 missing_docs = "warn"
 
 [lints.clippy]
