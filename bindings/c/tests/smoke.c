@@ -1,4 +1,5 @@
 /* Smoke test for melee_status.h (C99 + C++17). */
+#define _CRT_SECURE_NO_WARNINGS
 #include "melee_status.h"
 
 #include <assert.h>
