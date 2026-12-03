@@ -19,7 +19,7 @@ extern "C" {
 
 #define MELEE_STATUS_VERSION_MAJOR 0
 #define MELEE_STATUS_VERSION_MINOR 2
-#define MELEE_STATUS_VERSION_PATCH 1
+#define MELEE_STATUS_VERSION_PATCH 2
 
 #ifndef MELEE_STATUS_API
 #if defined(_WIN32) && !defined(MELEE_STATUS_STATIC)
@@ -155,6 +155,24 @@ MELEE_STATUS_API void melee_status_server_emit_replay_saved(
 
 /* Emits a one-shot `restarting` event. */
 MELEE_STATUS_API void melee_status_server_emit_restarting(MeleeStatusServer* server);
+
+/* Updates or clears a custom `x.*` state topic (MEP-2 Section 5.7).
+ * `topic` must start with "x." and be 3..=128 bytes of printable non-whitespace
+ * ASCII. `data_json == NULL || data_json[0] == '\0'` clears the custom topic.
+ * Returns 0 on success, -1 on invalid topic, invalid JSON, topic cap, or >16 KiB line. */
+MELEE_STATUS_API int32_t melee_status_server_set_custom(
+    MeleeStatusServer* server,
+    const char* topic,
+    const char* data_json);
+
+/* Broadcasts a one-shot custom `x.*` event (MEP-2 Section 5.7).
+ * `event` must start with "x." and be 3..=128 bytes of printable non-whitespace
+ * ASCII. `data_json == NULL || data_json[0] == '\0'` emits `{}`.
+ * Returns 0 on success, -1 on invalid event, invalid JSON, or >16 KiB line. */
+MELEE_STATUS_API int32_t melee_status_server_emit_custom(
+    MeleeStatusServer* server,
+    const char* event,
+    const char* data_json);
 
 /* Stops the server, removes its registry descriptor and socket, and frees it. */
 MELEE_STATUS_API void melee_status_server_free(MeleeStatusServer* server);

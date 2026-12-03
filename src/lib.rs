@@ -34,16 +34,19 @@ mod transport;
 
 use std::path::PathBuf;
 
-#[cfg(feature = "c-api")]
-pub use ffi::C_HEADER;
+/// Canonical C99/C++17 header (`include/melee_status.h`) bundled in the crate
+/// tarball so C/C++ and Rust-bundling hosts can emit or include it directly
+/// without duplicating ABI declarations.
+pub const C_HEADER: &str = include_str!("../include/melee_status.h");
+
 pub use ids::{character_name, character_slug, stage_info};
 pub use schema::{
-    CharacterRef, Descriptor, EventMessage, Hello, HostInfo, LobbyInfo, MAX_LINE_BYTES, MatchEndReason,
-    MatchEndedEvent, MatchState, Message, OnlineState, PROTOCOL_VERSION, PUSH_ENV_VAR, PlayerKind, PlayerState,
-    PushTarget, ReplaySavedEvent, ReplayState, SessionState, StageRef, StateMessage, Transport, decode_line,
-    encode_line, is_loopback_address, parse_push_env,
+    CharacterRef, Descriptor, EventMessage, Hello, HostInfo, LobbyInfo, MAX_CUSTOM_NAME_BYTES, MAX_LINE_BYTES,
+    MatchEndReason, MatchEndedEvent, MatchState, Message, OnlineState, PROTOCOL_VERSION, PUSH_ENV_VAR, PlayerKind,
+    PlayerState, PushTarget, ReplaySavedEvent, ReplayState, SessionState, StageRef, StateMessage, Transport,
+    decode_line, encode_line, is_loopback_address, parse_push_env, validate_custom_name,
 };
-pub use tracker::{DEFAULT_THROTTLE_MS, StatusTracker};
+pub use tracker::{DEFAULT_THROTTLE_MS, MAX_CUSTOM_TOPICS, StatusTracker};
 #[cfg(feature = "transport")]
 pub use transport::{
     DEFAULT_OBS_SSE_PORT, MAX_OBSERVERS, StatusClient, StatusServer, discover_instances, discover_instances_in,

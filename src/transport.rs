@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::{
     Descriptor, Error, EventMessage, HostInfo, MAX_LINE_BYTES, MatchState, Message, OnlineState, PROTOCOL_VERSION,
     ReplayState, SessionState, StatusTracker, Transport, decode_line, encode_line, is_loopback_address,
+    validate_custom_name,
 };
 
 /// Maximum concurrent read-only observers permitted per [`StatusServer`].
@@ -360,6 +361,29 @@ impl StatusServer {
     /// Broadcasts a one-shot [`EventMessage`] immediately to all connected observers.
     pub fn emit_event(&mut self, event: EventMessage) -> Result<(), Error> {
         self.broadcast_message(&Message::Event(event))
+    }
+
+    /// Updates or clears a namespaced `x.*` custom state topic (MEP-2 Section 5.7).
+    ///
+    /// Active custom topics are replayed to newly connecting observers alongside
+    /// `session`, `online`, `match`, and `replay`. Passing `None` (or
+    /// `Some(serde_json::Value::Null)`) removes the topic and broadcasts
+    /// `"data": null` if it was previously active.
+    pub fn set_custom_state(&mut self, topic: &str, data: Option<serde_json::Value>) -> Result<(), Error> {
+        if let Some(msg) = self.tracker.set_custom_state(topic, data)? {
+            self.broadcast_message(&msg)?;
+        }
+        Ok(())
+    }
+
+    /// Broadcasts a one-shot namespaced `x.*` custom event (MEP-2 Section 5.7)
+    /// immediately to all connected observers.
+    pub fn emit_custom_event(&mut self, event: &str, data: serde_json::Value) -> Result<(), Error> {
+        validate_custom_name(event)?;
+        self.broadcast_message(&Message::Event(EventMessage::Unknown {
+            name: event.to_owned(),
+            data,
+        }))
     }
 
     fn broadcast_message(&mut self, msg: &Message) -> Result<(), Error> {

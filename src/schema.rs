@@ -9,8 +9,34 @@ use crate::{Error, character_slug, stage_info};
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Maximum NDJSON line length in bytes, excluding trailing `\n` (16 KiB).
 pub const MAX_LINE_BYTES: usize = 16 * 1024;
+/// Maximum byte length of a custom `x.*` topic or event name (MEP-2 Section 5.7).
+pub const MAX_CUSTOM_NAME_BYTES: usize = 128;
 /// Environment variable for secondary launcher-initiated loopback push.
 pub const PUSH_ENV_VAR: &str = "MELEE_STATUS_PUSH";
+
+/// Validates a MEP-2 Section 5.7 custom extension topic or event name (`x.*`).
+///
+/// Names must start with `"x."`, have a non-empty suffix (`3..=128` bytes),
+/// and consist strictly of printable non-whitespace ASCII (`0x21..=0x7E`).
+/// This guarantees custom calls can never spoof core MEP-2 topics or events.
+pub fn validate_custom_name(name: &str) -> Result<(), Error> {
+    if name.len() <= 2 || name.len() > MAX_CUSTOM_NAME_BYTES {
+        return Err(Error::Protocol(format!(
+            "MEP-2 custom name `{name}` must be 3..={MAX_CUSTOM_NAME_BYTES} bytes starting with `x.`"
+        )));
+    }
+    if !name.starts_with("x.") {
+        return Err(Error::Protocol(format!(
+            "MEP-2 custom name `{name}` must start with `x.`"
+        )));
+    }
+    if !name.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        return Err(Error::Protocol(format!(
+            "MEP-2 custom name `{name}` must contain only printable non-whitespace ASCII"
+        )));
+    }
+    Ok(())
+}
 
 /// Host identity reported in registry descriptors and `hello` messages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

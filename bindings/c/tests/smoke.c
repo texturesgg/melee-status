@@ -60,6 +60,20 @@ int main(void) {
     melee_status_server_emit_match_ended(s, &match, winners, 1, "stocks");
     melee_status_server_emit_replay_saved(s, "/tmp/game.slp");
     melee_status_server_emit_restarting(s);
+
+    /* Custom x.* state and events (MEP-2 Section 5.7). */
+    assert(melee_status_server_set_custom(s, "session", "{\"spoof\":true}") == -1);
+    assert(melee_status_server_set_custom(s, "x.tgg.demo", "{bad json") == -1);
+    assert(melee_status_server_set_custom(s, "x.tgg.demo", "{\"score\":42}") == 0);
+    assert(melee_status_server_set_custom(s, "x.tgg.demo", NULL) == 0);
+    assert(melee_status_server_set_custom(s, "x.tgg.demo", "") == 0);
+
+    assert(melee_status_server_emit_custom(s, "match_ended", "{}") == -1);
+    assert(melee_status_server_emit_custom(s, "x.tgg.ping", "{bad") == -1);
+    assert(melee_status_server_emit_custom(s, "x.tgg.ping", "{\"ok\":true}") == 0);
+    assert(melee_status_server_emit_custom(s, "x.tgg.ping", NULL) == 0);
+    assert(melee_status_server_emit_custom(s, "x.tgg.ping", "") == 0);
+
     melee_status_server_free(s);
 
     printf("melee_status C99 smoke OK\n");

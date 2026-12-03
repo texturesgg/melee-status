@@ -16,15 +16,11 @@ use std::path::Path;
 use std::ptr;
 use std::slice;
 
+pub use crate::C_HEADER;
 use crate::{
     CharacterRef, EventMessage, HostInfo, LobbyInfo, MatchEndReason, MatchEndedEvent, MatchState, OnlineState,
     PlayerKind, PlayerState, ReplaySavedEvent, ReplayState, SessionState, StageRef, StatusServer,
 };
-
-/// Canonical C99/C++17 header (`include/melee_status.h`) bundled in the crate
-/// tarball so C/C++ and Rust-bundling hosts can emit or include it directly
-/// without duplicating ABI declarations.
-pub const C_HEADER: &str = include_str!("../include/melee_status.h");
 
 /// Opaque C handle wrapping [`StatusServer`].
 pub struct MeleeStatusServer {
@@ -409,6 +405,98 @@ pub unsafe extern "C" fn server_emit_restarting(server: *mut MeleeStatusServer) 
     }));
 }
 
+/// Updates or clears a custom `x.*` state topic (MEP-2 Section 5.7).
+///
+/// Passing `data_json == NULL` or `""` clears the topic. Returns `0` on
+/// success, or `-1` on NULL server/topic, invalid `x.*` topic name, invalid
+/// JSON, topic limit overflow, or line > 16 KiB.
+///
+/// # Safety
+/// `server`, `topic`, and `data_json` must be valid pointers or NULL.
+pub unsafe extern "C" fn server_set_custom(
+    server: *mut MeleeStatusServer,
+    topic: *const c_char,
+    data_json: *const c_char,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(s) = (unsafe { server.as_mut() }) else {
+            return -1;
+        };
+        if topic.is_null() {
+            return -1;
+        }
+        let Ok(topic_str) = unsafe { CStr::from_ptr(topic) }.to_str() else {
+            return -1;
+        };
+        let data = if data_json.is_null() {
+            None
+        } else {
+            let Ok(raw) = unsafe { CStr::from_ptr(data_json) }.to_str() else {
+                return -1;
+            };
+            if raw.is_empty() {
+                None
+            } else {
+                let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+                    return -1;
+                };
+                Some(val)
+            }
+        };
+        match s.inner.set_custom_state(topic_str, data) {
+            Ok(()) => 0,
+            Err(_) => -1,
+        }
+    }))
+    .unwrap_or(-1)
+}
+
+/// Broadcasts a one-shot custom `x.*` event (MEP-2 Section 5.7).
+///
+/// Passing `data_json == NULL` or `""` emits `{}`. Returns `0` on success, or
+/// `-1` on NULL server/event, invalid `x.*` event name, invalid JSON, or
+/// line > 16 KiB.
+///
+/// # Safety
+/// `server`, `event`, and `data_json` must be valid pointers or NULL.
+pub unsafe extern "C" fn server_emit_custom(
+    server: *mut MeleeStatusServer,
+    event: *const c_char,
+    data_json: *const c_char,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(s) = (unsafe { server.as_mut() }) else {
+            return -1;
+        };
+        if event.is_null() {
+            return -1;
+        }
+        let Ok(event_str) = unsafe { CStr::from_ptr(event) }.to_str() else {
+            return -1;
+        };
+        let val = if data_json.is_null() {
+            serde_json::json!({})
+        } else {
+            let Ok(raw) = unsafe { CStr::from_ptr(data_json) }.to_str() else {
+                return -1;
+            };
+            if raw.is_empty() {
+                serde_json::json!({})
+            } else {
+                let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
+                    return -1;
+                };
+                parsed
+            }
+        };
+        match s.inner.emit_custom_event(event_str, val) {
+            Ok(()) => 0,
+            Err(_) => -1,
+        }
+    }))
+    .unwrap_or(-1)
+}
+
 /// Stops the server, removes its registry descriptor and socket, and frees it.
 ///
 /// # Safety
@@ -422,7 +510,7 @@ pub unsafe extern "C" fn server_free(server: *mut MeleeStatusServer) {
     }));
 }
 
-/// Defines and exports all 11 `#[unsafe(no_mangle)]` `melee_status_server_*`
+/// Defines and exports all 13 `#[unsafe(no_mangle)]` `melee_status_server_*`
 /// C99 ABI symbols in the invoking crate.
 ///
 /// Invoke this once in a `staticlib`/`cdylib` crate (such as `melee-status-c`
@@ -569,6 +657,32 @@ macro_rules! export_c_api {
             unsafe { $crate::ffi::server_emit_restarting(server) }
         }
 
+        /// Updates or clears a custom `x.*` state topic.
+        ///
+        /// # Safety
+        /// See [`melee_status::ffi::server_set_custom`].
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn melee_status_server_set_custom(
+            server: *mut $crate::ffi::MeleeStatusServer,
+            topic: *const ::std::ffi::c_char,
+            data_json: *const ::std::ffi::c_char,
+        ) -> i32 {
+            unsafe { $crate::ffi::server_set_custom(server, topic, data_json) }
+        }
+
+        /// Broadcasts a one-shot custom `x.*` event.
+        ///
+        /// # Safety
+        /// See [`melee_status::ffi::server_emit_custom`].
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn melee_status_server_emit_custom(
+            server: *mut $crate::ffi::MeleeStatusServer,
+            event: *const ::std::ffi::c_char,
+            data_json: *const ::std::ffi::c_char,
+        ) -> i32 {
+            unsafe { $crate::ffi::server_emit_custom(server, event, data_json) }
+        }
+
         /// Stops and frees a status server.
         ///
         /// # Safety
@@ -578,4 +692,19 @@ macro_rules! export_c_api {
             unsafe { $crate::ffi::server_free(server) }
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_header_contains_matching_version() {
+        let ver = env!("CARGO_PKG_VERSION");
+        let parts: Vec<&str> = ver.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        assert!(C_HEADER.contains(&format!("#define MELEE_STATUS_VERSION_MAJOR {}", parts[0])));
+        assert!(C_HEADER.contains(&format!("#define MELEE_STATUS_VERSION_MINOR {}", parts[1])));
+        assert!(C_HEADER.contains(&format!("#define MELEE_STATUS_VERSION_PATCH {}", parts[2])));
+    }
 }

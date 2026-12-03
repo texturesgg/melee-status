@@ -3,9 +3,9 @@
 //! live StatusServer <-> StatusClient transport roundtrips, and C-API FFI.
 
 use melee_status::{
-    CharacterRef, Descriptor, Error, EventMessage, HostInfo, LobbyInfo, MAX_LINE_BYTES, MatchEndReason, MatchState,
-    Message, OnlineState, PROTOCOL_VERSION, PlayerKind, PlayerState, StageRef, StateMessage, StatusTracker, Transport,
-    decode_line, encode_line, parse_push_env,
+    CharacterRef, Descriptor, Error, EventMessage, HostInfo, LobbyInfo, MAX_CUSTOM_NAME_BYTES, MAX_CUSTOM_TOPICS,
+    MAX_LINE_BYTES, MatchEndReason, MatchState, Message, OnlineState, PROTOCOL_VERSION, PlayerKind, PlayerState,
+    StageRef, StateMessage, StatusTracker, Transport, decode_line, encode_line, parse_push_env, validate_custom_name,
 };
 
 #[test]
@@ -332,4 +332,309 @@ fn c_api_ffi_roundtrip_with_u8_flags() {
         client.next_message().unwrap().unwrap(),
         Message::Event(EventMessage::MatchEnded(ev)) if ev.winners == vec![1]
     ));
+}
+
+#[test]
+fn custom_name_validation_enforces_mep2_section_5_7() {
+    // Valid x.* names.
+    assert!(validate_custom_name("x.a").is_ok());
+    assert!(validate_custom_name("x.tgg.combo").is_ok());
+    assert!(validate_custom_name("x.vendor-1.sub_topic:v2").is_ok());
+    let max_valid = format!("x.{}", "a".repeat(MAX_CUSTOM_NAME_BYTES - 2));
+    assert_eq!(max_valid.len(), MAX_CUSTOM_NAME_BYTES);
+    assert!(validate_custom_name(&max_valid).is_ok());
+
+    // Core topics/events must never be spoofable via custom helpers.
+    for core in [
+        "session",
+        "online",
+        "match",
+        "replay",
+        "match_ended",
+        "replay_saved",
+        "restarting",
+    ] {
+        assert!(matches!(validate_custom_name(core), Err(Error::Protocol(_))));
+    }
+
+    // Invalid prefixes, whitespace, control chars, non-ASCII, empty, or >128 bytes.
+    let too_long = format!("x.{}", "a".repeat(MAX_CUSTOM_NAME_BYTES - 1));
+    for bad in [
+        "",
+        "x",
+        "x.",
+        "X.foo",
+        "y.foo",
+        "x.foo bar",
+        "x.foo\tbar",
+        "x.foo\nbar",
+        "x.foo\x7f",
+        "x.café",
+        too_long.as_str(),
+    ] {
+        assert!(
+            matches!(validate_custom_name(bad), Err(Error::Protocol(_))),
+            "expected `{bad:?}` to be rejected"
+        );
+    }
+}
+
+#[test]
+fn tracker_custom_state_bounds_and_dedup() {
+    let mut tracker = StatusTracker::new(
+        "inst-custom",
+        101,
+        HostInfo {
+            name: "test-host".into(),
+            version: "0.2.2".into(),
+        },
+    );
+
+    // Reject core topic spoof.
+    assert!(matches!(
+        tracker.set_custom_state("session", Some(serde_json::json!({"activity": "spoof"}))),
+        Err(Error::Protocol(_))
+    ));
+
+    // Reject >16 KiB line.
+    let huge = serde_json::json!({"blob": "z".repeat(MAX_LINE_BYTES)});
+    assert!(matches!(
+        tracker.set_custom_state("x.test.big", Some(huge)),
+        Err(Error::LineTooLong { .. })
+    ));
+    assert!(tracker.custom_states().is_empty());
+
+    // Fill up to MAX_CUSTOM_TOPICS (64).
+    for i in 0..MAX_CUSTOM_TOPICS {
+        let topic = format!("x.test.topic_{i:02}");
+        let msg = tracker
+            .set_custom_state(&topic, Some(serde_json::json!({"idx": i})))
+            .unwrap();
+        assert!(msg.is_some());
+    }
+    assert_eq!(tracker.custom_states().len(), MAX_CUSTOM_TOPICS);
+
+    // 65th distinct topic fails closed.
+    assert!(matches!(
+        tracker.set_custom_state("x.test.overflow", Some(serde_json::json!({"ok": false}))),
+        Err(Error::Protocol(_))
+    ));
+
+    // Updating an existing topic still succeeds; identical update deduplicates.
+    assert!(
+        tracker
+            .set_custom_state("x.test.topic_00", Some(serde_json::json!({"idx": 999})))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        tracker
+            .set_custom_state("x.test.topic_00", Some(serde_json::json!({"idx": 999})))
+            .unwrap()
+            .is_none()
+    );
+
+    // Clearing frees a slot so a new topic can be added.
+    let cleared = tracker.set_custom_state("x.test.topic_00", None).unwrap();
+    assert_eq!(
+        cleared,
+        Some(Message::State(StateMessage::Unknown {
+            topic: "x.test.topic_00".into(),
+            data: serde_json::Value::Null,
+        }))
+    );
+    assert!(tracker.set_custom_state("x.test.topic_00", None).unwrap().is_none());
+    assert!(
+        tracker
+            .set_custom_state("x.test.replacement", Some(serde_json::json!({"ok": true})))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[cfg(feature = "transport")]
+#[test]
+fn server_custom_state_replay_clear_and_events() {
+    use std::time::Duration;
+
+    use melee_status::{StatusClient, StatusServer, discover_instances_in};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = HostInfo {
+        name: "custom-host".into(),
+        version: "0.2.2".into(),
+    };
+    let mut server = StatusServer::bind_in(dir.path(), host).unwrap();
+
+    // Non-x.* names are rejected on both state and events.
+    assert!(matches!(
+        server.set_custom_state("match", Some(serde_json::json!({}))),
+        Err(Error::Protocol(_))
+    ));
+    assert!(matches!(
+        server.emit_custom_event("match_ended", serde_json::json!({})),
+        Err(Error::Protocol(_))
+    ));
+
+    // Set a custom topic BEFORE observer 1 connects to verify initial replay-on-connect.
+    server
+        .set_custom_state("x.tgg.mod_hud", Some(serde_json::json!({"combo": 7, "active": true})))
+        .unwrap();
+
+    let found = discover_instances_in(dir.path()).unwrap();
+    let mut client1 = StatusClient::connect(&found[0]).unwrap();
+    client1.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    server.poll(1000);
+
+    // Expect hello + 4 core topics + 1 replayed custom topic.
+    assert!(matches!(client1.next_message().unwrap().unwrap(), Message::Hello(_)));
+    for _ in 0..4 {
+        assert!(matches!(client1.next_message().unwrap().unwrap(), Message::State(_)));
+    }
+    assert_eq!(
+        client1.next_message().unwrap().unwrap(),
+        Message::State(StateMessage::Unknown {
+            topic: "x.tgg.mod_hud".into(),
+            data: serde_json::json!({"combo": 7, "active": true}),
+        })
+    );
+
+    // Emit a custom event and verify live delivery.
+    server
+        .emit_custom_event("x.tgg.goal_scored", serde_json::json!({"port": 1, "points": 3}))
+        .unwrap();
+    server.poll(1016);
+    assert_eq!(
+        client1.next_message().unwrap().unwrap(),
+        Message::Event(EventMessage::Unknown {
+            name: "x.tgg.goal_scored".into(),
+            data: serde_json::json!({"port": 1, "points": 3}),
+        })
+    );
+
+    // Clear the custom topic and verify live `data: null` broadcast.
+    server.set_custom_state("x.tgg.mod_hud", None).unwrap();
+    server.poll(1032);
+    assert_eq!(
+        client1.next_message().unwrap().unwrap(),
+        Message::State(StateMessage::Unknown {
+            topic: "x.tgg.mod_hud".into(),
+            data: serde_json::Value::Null,
+        })
+    );
+
+    // Observer 2 connecting AFTER clear must NOT receive the cleared custom topic,
+    // only hello + 4 core topics, followed by any subsequent event.
+    let mut client2 = StatusClient::connect(&found[0]).unwrap();
+    client2.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    server.poll(1048);
+    server.emit_custom_event("x.tgg.ping", serde_json::json!({})).unwrap();
+    server.poll(1064);
+
+    assert!(matches!(client2.next_message().unwrap().unwrap(), Message::Hello(_)));
+    for _ in 0..4 {
+        assert!(matches!(client2.next_message().unwrap().unwrap(), Message::State(_)));
+    }
+    assert_eq!(
+        client2.next_message().unwrap().unwrap(),
+        Message::Event(EventMessage::Unknown {
+            name: "x.tgg.ping".into(),
+            data: serde_json::json!({}),
+        })
+    );
+}
+
+#[cfg(feature = "c-api")]
+#[test]
+fn c_api_custom_state_and_event_ffi_roundtrip() {
+    use std::ffi::CString;
+    use std::ptr;
+    use std::time::Duration;
+
+    use melee_status::ffi::{server_bind, server_emit_custom, server_free, server_poll, server_set_custom};
+    use melee_status::{StatusClient, discover_instances_in};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = CString::new("ffi-custom-host").unwrap();
+    let ver = CString::new("0.2.2").unwrap();
+    let dir_c = CString::new(dir.path().to_str().unwrap()).unwrap();
+
+    let srv = unsafe { server_bind(host.as_ptr(), ver.as_ptr(), dir_c.as_ptr()) };
+    assert!(!srv.is_null());
+
+    let bad_topic = CString::new("session").unwrap();
+    let bad_event = CString::new("match_ended").unwrap();
+    let good_topic = CString::new("x.tgg.training").unwrap();
+    let good_event = CString::new("x.tgg.reset").unwrap();
+    let good_json = CString::new(r#"{"savestate":2}"#).unwrap();
+    let bad_json = CString::new("{not-json").unwrap();
+    let empty_cstr = CString::new("").unwrap();
+    let huge_json = CString::new(format!(r#"{{"pad":"{}"}}"#, "a".repeat(MAX_LINE_BYTES))).unwrap();
+
+    unsafe {
+        // Rejection paths return -1.
+        assert_eq!(
+            server_set_custom(ptr::null_mut(), good_topic.as_ptr(), good_json.as_ptr()),
+            -1
+        );
+        assert_eq!(server_set_custom(srv, ptr::null(), good_json.as_ptr()), -1);
+        assert_eq!(server_set_custom(srv, bad_topic.as_ptr(), good_json.as_ptr()), -1);
+        assert_eq!(server_set_custom(srv, good_topic.as_ptr(), bad_json.as_ptr()), -1);
+        assert_eq!(server_set_custom(srv, good_topic.as_ptr(), huge_json.as_ptr()), -1);
+
+        assert_eq!(
+            server_emit_custom(ptr::null_mut(), good_event.as_ptr(), ptr::null()),
+            -1
+        );
+        assert_eq!(server_emit_custom(srv, ptr::null(), ptr::null()), -1);
+        assert_eq!(server_emit_custom(srv, bad_event.as_ptr(), good_json.as_ptr()), -1);
+        assert_eq!(server_emit_custom(srv, good_event.as_ptr(), bad_json.as_ptr()), -1);
+        assert_eq!(server_emit_custom(srv, good_event.as_ptr(), huge_json.as_ptr()), -1);
+
+        // Set custom state before observer connects.
+        assert_eq!(server_set_custom(srv, good_topic.as_ptr(), good_json.as_ptr()), 0);
+    }
+
+    let instances = discover_instances_in(dir.path()).unwrap();
+    let mut client = StatusClient::connect(&instances[0]).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    unsafe { server_poll(srv, 1000) };
+
+    assert!(matches!(client.next_message().unwrap().unwrap(), Message::Hello(_)));
+    for _ in 0..4 {
+        assert!(matches!(client.next_message().unwrap().unwrap(), Message::State(_)));
+    }
+    assert_eq!(
+        client.next_message().unwrap().unwrap(),
+        Message::State(StateMessage::Unknown {
+            topic: "x.tgg.training".into(),
+            data: serde_json::json!({"savestate": 2}),
+        })
+    );
+
+    // Emit custom event with NULL and "" -> both emit `{}`.
+    unsafe {
+        assert_eq!(server_emit_custom(srv, good_event.as_ptr(), ptr::null()), 0);
+        assert_eq!(server_emit_custom(srv, good_event.as_ptr(), empty_cstr.as_ptr()), 0);
+        assert_eq!(server_set_custom(srv, good_topic.as_ptr(), ptr::null()), 0);
+        server_poll(srv, 1016);
+        server_free(srv);
+    }
+
+    for _ in 0..2 {
+        assert_eq!(
+            client.next_message().unwrap().unwrap(),
+            Message::Event(EventMessage::Unknown {
+                name: "x.tgg.reset".into(),
+                data: serde_json::json!({}),
+            })
+        );
+    }
+    assert_eq!(
+        client.next_message().unwrap().unwrap(),
+        Message::State(StateMessage::Unknown {
+            topic: "x.tgg.training".into(),
+            data: serde_json::Value::Null,
+        })
+    );
 }
