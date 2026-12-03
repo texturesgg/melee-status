@@ -34,6 +34,8 @@ mod transport;
 
 use std::path::PathBuf;
 
+#[cfg(feature = "c-api")]
+pub use ffi::C_HEADER;
 pub use ids::{character_name, character_slug, stage_info};
 pub use schema::{
     CharacterRef, Descriptor, EventMessage, Hello, HostInfo, LobbyInfo, MAX_LINE_BYTES, MatchEndReason,

@@ -15,7 +15,7 @@ on:
     paths:
       - Cargo.toml
       - bindings/c/Cargo.toml
-      - bindings/c/include/melee_status.h
+      - include/melee_status.h
       - .github/workflows/release.yml
   workflow_dispatch:
 
@@ -42,9 +42,9 @@ jobs:
           set -euo pipefail
           tag_version="${GITHUB_REF_NAME#v}"
           rust_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "melee-status") | .version')"
-          c_major="$(awk '/^#define MELEE_STATUS_VERSION_MAJOR /{print $3}' bindings/c/include/melee_status.h)"
-          c_minor="$(awk '/^#define MELEE_STATUS_VERSION_MINOR /{print $3}' bindings/c/include/melee_status.h)"
-          c_patch="$(awk '/^#define MELEE_STATUS_VERSION_PATCH /{print $3}' bindings/c/include/melee_status.h)"
+          c_major="$(awk '/^#define MELEE_STATUS_VERSION_MAJOR /{print $3}' include/melee_status.h)"
+          c_minor="$(awk '/^#define MELEE_STATUS_VERSION_MINOR /{print $3}' include/melee_status.h)"
+          c_patch="$(awk '/^#define MELEE_STATUS_VERSION_PATCH /{print $3}' include/melee_status.h)"
           c_version="${c_major}.${c_minor}.${c_patch}"
           for pair in "Cargo.toml:$rust_version" "melee_status.h:$c_version"; do
             name="${pair%%:*}"
@@ -105,7 +105,7 @@ jobs:
           ver="${GITHUB_REF_NAME:-v0.0.0}"
           pkg="melee-status-c-${ver}-${{ matrix.target }}"
           mkdir -p "$pkg/include" "$pkg/lib/pkgconfig" "$pkg/lib/cmake/MeleeStatus"
-          cp bindings/c/include/melee_status.h "$pkg/include/"
+          cp include/melee_status.h "$pkg/include/"
           cp target/release/libmelee_status.a "$pkg/lib/"
           if [ "${{ matrix.os }}" = "macos" ]; then
             cp target/release/libmelee_status.dylib "$pkg/lib/"
@@ -127,7 +127,7 @@ jobs:
           $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
           $pkg = "melee-status-c-$ver-${{ matrix.target }}"
           New-Item -ItemType Directory -Force "$pkg/include", "$pkg/lib/cmake/MeleeStatus", "dist" | Out-Null
-          Copy-Item bindings/c/include/melee_status.h "$pkg/include/"
+          Copy-Item include/melee_status.h "$pkg/include/"
           Copy-Item target/release/melee_status.lib, target/release/melee_status.dll, target/release/melee_status.dll.lib "$pkg/lib/"
           Copy-Item bindings/c/MeleeStatusConfig.cmake "$pkg/lib/cmake/MeleeStatus/"
           Copy-Item LICENSE, bindings/c/README.md "$pkg/"

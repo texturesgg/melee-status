@@ -4,7 +4,7 @@ default-members = ["."]
 
 [package]
 name = "melee-status"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
 authors = ["Saavylab LLC <jayson@saavylab.com>"]
@@ -13,7 +13,7 @@ readme = "README.md"
 keywords = ["melee", "ssbm", "mep2", "overlay", "status"]
 categories = ["encoding", "game-development", "network-programming"]
 description = "Clean-room MEP-2 Melee Game Status Protocol: read-only local NDJSON status stream, discovery, and OBS SSE bridge"
-include = ["/Cargo.toml", "/LICENSE", "/README.md", "/examples/**", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/examples/**", "/include/**", "/src/**", "/tests/**"]
 
 [features]
 default = ["transport"]

@@ -21,6 +21,11 @@ use crate::{
     PlayerKind, PlayerState, ReplaySavedEvent, ReplayState, SessionState, StageRef, StatusServer,
 };
 
+/// Canonical C99/C++17 header (`include/melee_status.h`) bundled in the crate
+/// tarball so C/C++ and Rust-bundling hosts can emit or include it directly
+/// without duplicating ABI declarations.
+pub const C_HEADER: &str = include_str!("../include/melee_status.h");
+
 /// Opaque C handle wrapping [`StatusServer`].
 pub struct MeleeStatusServer {
     inner: StatusServer,
